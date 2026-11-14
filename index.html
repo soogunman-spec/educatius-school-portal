@@ -119,6 +119,7 @@ header.top .wrap { display: flex; align-items: center; justify-content: space-be
 .cta h3 { font-family: var(--display); font-weight: 500; font-size: 24px; margin: 0; }
 .btn { font: inherit; font-weight: 700; background: var(--accent); color: var(--accent-ink); border: 0; padding: 12px 22px; border-radius: 999px; cursor: pointer; }
 .btn:hover { filter: brightness(1.08); }
+a.btn { display: inline-block; text-decoration: none; }
 .toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 12px 18px; border-radius: 12px; font-size: 14px; max-width: min(92vw, 460px); z-index: 20; }
 footer { border-top: 1px solid var(--line); padding-block: 22px 30px; color: var(--muted); font-size: 13px; }
 
@@ -164,6 +165,21 @@ footer { border-top: 1px solid var(--line); padding-block: 22px 30px; color: var
   .hero { aspect-ratio: 16 / 10; }
 }
 @media (max-width: 720px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; } .card h2 { font-size: 16px; } .price { font-size: 18px; } }
+
+/* Gallery, videos, lightbox */
+.gal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 6px; }
+.gallery .g { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; background: var(--bg); padding: 0; border: 0; cursor: zoom-in; }
+.gallery .g img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .25s; }
+.gallery .g:hover img { transform: scale(1.04); }
+.videos { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 6px; }
+.videos .v { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: #000; }
+.videos iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.lb { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.88); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.lb img { max-width: 100%; max-height: 100%; border-radius: 8px; }
+.lb button { position: absolute; top: 14px; right: 18px; background: none; border: 0; color: #fff; font-size: 34px; cursor: pointer; line-height: 1; }
+.lb .nav { top: 50%; transform: translateY(-50%); right: auto; left: 14px; font-size: 44px; }
+.lb .nav.next { left: auto; right: 14px; }
 @media (max-width: 480px) { .grid { grid-template-columns: minmax(0, 1fr); } .bento { gap: 12px; } .top-note { display: none; } }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } .card:hover { transform: none; } }
 </style>
@@ -374,6 +390,28 @@ function tile(span, label, value, opts) {
     (opts.sub ? '<div class="note">' + esc(opts.sub) + '</div>' : "") + '</div>';
 }
 
+/* Numbered photos (1, 2, 3, ...) in order, shown as one continuous gallery. */
+function galleryIds(s) {
+  var im = s.images || {};
+  return Object.keys(im).filter(function (k) { return /^\d+$/.test(k); })
+    .sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) { return im[k]; });
+}
+function bindGallery(s) {
+  var ids = galleryIds(s), cur = 0;
+  function close() { var e = document.getElementById("lb"); if (e) e.remove(); document.removeEventListener("keydown", key); }
+  function show(i) {
+    cur = (i + ids.length) % ids.length;
+    var e = document.getElementById("lb");
+    if (!e) { e = document.createElement("div"); e.id = "lb"; e.className = "lb"; document.body.appendChild(e); e.addEventListener("click", function (ev) { if (ev.target === e) close(); }); document.addEventListener("keydown", key); }
+    e.innerHTML = '<button type="button" aria-label="Close" data-a="x">&times;</button>' +
+      (ids.length > 1 ? '<button class="nav" type="button" aria-label="Previous" data-a="p">&lsaquo;</button><button class="nav next" type="button" aria-label="Next" data-a="n">&rsaquo;</button>' : "") +
+      '<img alt="" referrerpolicy="no-referrer" src="' + driveSrc(ids[cur], 0, 1800) + '">';
+    e.querySelectorAll("button").forEach(function (b) { b.addEventListener("click", function () { var a = b.getAttribute("data-a"); if (a === "x") close(); else show(cur + (a === "n" ? 1 : -1)); }); });
+  }
+  function key(ev) { if (ev.key === "Escape") close(); else if (ev.key === "ArrowRight") show(cur + 1); else if (ev.key === "ArrowLeft") show(cur - 1); }
+  document.querySelectorAll(".gallery .g").forEach(function (b) { b.addEventListener("click", function () { show(Number(b.getAttribute("data-i"))); }); });
+}
+
 function renderDetail(s, idx) {
   var t = [];
   var subtitle = [s["City"] + ", " + s["State"], has(s["Founded"]) ? "Founded " + s["Founded"] : ""].filter(has).join("  ·  ");
@@ -413,12 +451,15 @@ function renderDetail(s, idx) {
     return '<div><span class="note">' + esc(r[0]) + '</span><div class="big">' + esc(r[1]) + '</div></div>';
   }).join("") + '</div></div>');
 
-  t.push('<div class="tile s6 slotbox">' + slot(s, "1", "Image 1", idx + 1) + '</div>');
-  t.push('<div class="tile s6 slotbox">' + slot(s, "2", "Image 2", idx + 2) + '</div>');
+  var gal = galleryIds(s);
+  if (gal.length) t.push('<div class="tile s12"><div class="gal-head"><span class="lbl">Photo gallery</span><span class="note">' + gal.length + ' photos</span></div><div class="gallery">' +
+    gal.map(function (id, i) { return '<button class="g" type="button" data-i="' + i + '" aria-label="Open photo ' + (i + 1) + '">' + driveImg(id, 800, "") + '</button>'; }).join("") + '</div></div>');
+  if (s.videos && s.videos.length) t.push('<div class="tile s12"><span class="lbl">Videos</span><div class="videos">' +
+    s.videos.map(function (id) { return '<div class="v"><iframe src="https://drive.google.com/file/d/' + id + '/preview" allow="autoplay; fullscreen" allowfullscreen loading="lazy"></iframe></div>'; }).join("") + '</div></div>');
 
   t.push('<div class="tile s12"><span class="lbl">Location</span><div class="mapbox" id="map"></div><div class="note">' + esc([s["City"], s["State"]].filter(has).join(", ")) + '</div></div>');
 
-  t.push('<div class="tile s12 cta"><h3>' + esc(s["School"]) + ' profile</h3><button class="btn" id="pdfBtn" type="button">Download PDF</button></div>');
+  t.push('<div class="tile s12 cta"><h3>' + esc(s["School"]) + ' profile</h3>' + (s.pdf ? '<a class="btn" id="pdfBtn" href="https://drive.google.com/uc?export=download&id=' + s.pdf + '" target="_blank" rel="noopener">Download PDF</a>' : '') + '</div>');
 
   return '<a class="back" href="#">&larr; All schools</a>' +
     '<section class="hero">' + slot(s, "main", "Main image", idx) + '<div class="txt"><h1>' + esc(s["School"]) + '</h1><div class="sub">' + esc(subtitle) + '</div><div class="chips">' + chips + '</div></div></section>' +
@@ -514,8 +555,7 @@ function render() {
     app.innerHTML = renderDetail(SCHOOLS[idx], idx);
     initMap(SCHOOLS[idx]);
     document.title = SCHOOLS[idx]["School"] + " | Educatius";
-    var b = document.getElementById("pdfBtn");
-    if (b) b.addEventListener("click", function () { toast("PDF download is built into the live site. Downloads are disabled in this preview."); });
+    bindGallery(SCHOOLS[idx]);
   } else {
     app.innerHTML = renderHome();
     bindToggle();
